@@ -1,3 +1,5 @@
+from _testcapi import awaitTypefrom random import random
+
 # Threading/Async en Python
 
 ## 1) Concept de bases 
@@ -199,7 +201,33 @@ def consumer():
         if current is None:
             break
 
-        # Traitement
+        # Traitementfrom threading import Thread
+
+
+def square_sum(thread: int, result: list[int], start: int, stop: int) -> None:
+    for i in range(start + thread, stop, len(result)):
+        result[thread] += i ** 2
+    return
+
+
+def main():
+    result = [0, 0, 0, 0]
+    start = 1
+    stop = 1_000_001
+    pool = [Thread(target=square_sum, args=(i, result, start, stop)) for i in range(len(result))]
+
+    for thread in pool:
+        thread.start()
+
+    for thread in pool:
+        thread.join()
+
+    print(result, sum(result))
+    return
+
+
+if __name__ == "__main__":
+    main()
         print(current)
         tasks.task_done()
 
@@ -271,3 +299,345 @@ if __name__ == "__main__":
 * Les données sont sérializer (pickle) -> copie et certaines choses ne sont pas sérialisable (lambda, socket)
 * !!! bien vérifier le point d'entrée comme étant le main (pour éviter de réexécuter le code)
 * Pour Python 3.13+ -> il y a en mode expérimental le free-thread (sans GIL); maintenant la norme reste le threading avec GIL en production
+
+
+## 7) Asyncio
+
+```python
+import time
+import asyncio
+
+
+async def dire(msg, delay):
+    # Quand on utilise asyncio !
+    # ne pas utiliser sleep, request.get, calcul intensif,...
+    # Avec asyncio.sleep -> je dis que cet élément de l'event loop va dormir pend n seconds
+    # Avec time.sleep -> je vais endormir le thread (sur lequel mon event tourne) pendant n seconds.
+    await asyncio.sleep(delay)
+    print(msg)
+
+
+async def main():
+    # Séquentiel -> 3 seconds d'exec -> donc aucun avantage.
+    await dire("Hello 1", 1)
+    await dire("Hello 2", 1)
+    await dire("Hello 3", 1)
+    
+    # Concurrentiel -> 1 seconds 
+    await asyncio.gather(dire("Hello 1", 1), dire("Hello 2", 1), dire("Hello 3", 1))
+    
+def main_non_async():
+    # Je ne peux pas utiliser await en dehors d'une fonction async.
+    await dire("Hello 3", 1)
+    
+asyncio.run(main())
+```
+
+Asyncio est vraiment prévu pour gérer des I/O (d'où ayncIO). Pour tout ce qui est calcul intensif, il sera extrêment lent
+Donc les cas typique d'utilisation sont : 
+- requête en base de donnée
+- requête vers un serveur API, ... 
+- ouverture de fichier
+- ...
+
+En gros toutes les tâches non bloquante (attenition qu'un input() est une tâche bloquante)
+
+Attention de bien appelé les fonctions asyncio pour les appels :
+- asyncio.sleep
+- aiohttp
+
+Un des gros avantages ici c'est que comme tout tourne sur un seul thread, on supprime les risques sur l'écriture et donc
+pas besoin de lock.
+
+## 8) Tâches, gather, gestion erreurs
+
+```python
+import asyncio
+
+async def heavy_workload():
+    print("start heavy workload")
+    await asyncio.sleep(10)
+    print("end heavy workload")
+
+async def light_workload():
+    await asyncio.sleep(0.1)
+
+async def main():
+    # Démarre la tache en arrière plan
+    tache = asyncio.create_task(heavy_workload())
+
+    await light_workload()
+    await light_workload()
+    await light_workload()
+    await light_workload()
+    await light_workload()
+    
+    # J'attends le résultat.
+    result = await tache
+
+    # Je peux aussi utiliser gather pour lancer un ensemble de tâches 
+    await asyncio.gather(light_workload(), light_workload(), light_workload())
+
+    # En cas d'exception je peux dire de retourner les exceptions 
+    results = await asyncio.gather(light_workload(), light_workload(), light_workload(), return_exceptions=True)
+
+    # Return exception à False (defaut) -> la première exception est propagée immédiatement mais les autres tâches continuent.
+    # Return exception à True -> va renvoyer les exceptions dans les résultats -> gestion par l'utilisateur.
+```
+
+### Task group (python > 3.11)
+
+```python
+import asyncio
+import random
+
+async def f1(n):
+    if n % 2 == 0:
+        raise ValueError
+    await asyncio.sleep(n * 10)
+    
+    return n ** n
+
+async def main():
+    try:
+        async with asyncio.TaskGroup() as tg:
+            t1 = tg.create_task(f1(1))
+            t2 = tg.create_task(f1(2))
+    
+        res1 = t1.result()
+        res2 = t2.result()
+    except* Exception as group:
+        for e in group.exceptions:
+            print(e.message)
+```
+
+Avantage -> si une tâche échoue, les autres sont annulées proprement et les exceptions sont remontées dans un ExceptionGroup
+-> à attraper avec un except
+
+```python
+import asyncio
+
+async def workload(name, time):
+    print(f"Workload {name} -> wait for {time}s")
+    await asyncio.sleep(time)
+    return f"Workload {name} done"
+    
+async def main():
+    coros = [
+        workload("light", 0.9),
+        workload("medium", 2),
+        workload("heavy", 10),
+    ]
+    
+    for fut in asyncio.as_completed(coros):
+        print(await fut)
+
+asyncio.run(main())
+```
+
+## 9) Asyncio avancé 
+
+* timeout
+* Annulation propre
+* Semaphore
+* asyncio.Queue
+* Generateur asyncrone
+
+### Timeout
+
+```python
+import asyncio
+import random
+
+async def slow_server():
+    sleeptime = random.randint(5,10)
+    await asyncio.sleep(sleeptime)
+    return "Timeout a lot"
+    
+async def demo_timeout():
+    try:
+        async with asyncio.timeout(5):
+            await slow_server()
+    except TimeoutError:
+        print(" Operation timed out after 5s")
+        
+async def demo_timeout2():
+    retry = 0
+    async def _request_fct():
+        async with asyncio.timeout(5):
+            await slow_server()
+    
+    while retry <= 3:
+        try:
+            await _request_fct()
+        except TimeoutError as e:
+            print(" Operation timed out after 5s")
+            if retry > 2:
+                raise e
+            retry += 1
+```
+
+### Annulation
+
+```python
+import asyncio
+
+async def worker():
+    try:
+        while True:
+            print("Worker -> work")
+            await asyncio.sleep(0.3)
+    except asyncio.CancelledError as e:
+        print("Worker cancelled !")
+        raise e # Toujours re-lever la CancelledError
+    finally:
+        print("Cleanup")
+
+async def demo_cancelling():
+    task = asyncio.create_task(worker())
+    await asyncio.sleep(2)
+    task.cancel() # Injecte le cancel error
+
+    try:
+        await task
+    except asyncio.CancelledError:
+        print("Task cancelled")
+```
+
+### Semaphore
+
+```python
+import time
+import random
+import asyncio
+
+en_cours = 0
+sem = asyncio.Semaphore(3)
+
+async def request(i: int):
+    global en_cours
+    async with sem:
+        en_cours += 1
+        print(f"Requests in progress {en_cours}")
+        await asyncio.sleep(random.uniform(0.2, 2))
+        en_cours -= 1
+
+async def demo_semaphores():
+    start = time.perf_counter()
+    await asyncio.gather(*(request(i) for i in range(1, 10)))
+    print(f"Jamais plus de 3 requêtes en même temps")
+```
+
+### asyncio.Event
+
+```python
+import asyncio
+
+download_task_event = asyncio.Event()
+process_task_event = asyncio.Event()
+data = []
+
+async def download_task():
+    global data
+    count = 0
+    while True:
+        # attendre qu'on nous donne la main
+        await download_task_event.wait()
+        # Bien clear pour unset -> si non il reste set et il se lancera toujours
+        download_task_event.clear()
+        print("Downloading running")
+        await asyncio.sleep(2)
+        data.append(f"data {count}")
+        count += 1
+        # prévenir l'autre task qu'elle peut prendre la main
+        process_task_event.set()
+
+async def process_task():
+    while True:
+        await process_task_event.wait()
+        process_task_event.clear()
+        current = data[-1]
+        print(f"Processing running {current}")
+        await asyncio.sleep(2)
+        download_task_event.set()
+
+async def main():
+    download_task_event.set()
+    await asyncio.gather(process_task(), download_task())
+
+asyncio.run(main())
+```
+
+### Queue
+
+```python
+import random
+import asyncio
+
+file = asyncio.Queue(maxsize=3)
+
+async def producer():
+    for i in range(1, 7):
+        await file.put(f"job-{i}")
+        print(f"send {i}")
+        await asyncio.sleep(0.1)
+
+
+async def consumer(name):
+    while True:
+        job = await file.get()
+        await asyncio.sleep(random.uniform(0.2, 0.4))
+        print(f"Consumer {name} -> {job}")
+        file.task_done()
+
+async def main():
+    workers = [asyncio.create_task(consumer(f"{i}")) for i in (1, 2)]
+    await producer()
+    await file.join() # Rejoindre une fois que tout est traité (plus rien dans file)
+    for w in workers:
+        w.cancel()
+    await asyncio.gather(*workers, return_exceptions=True)
+    print("All cancelled")
+
+asyncio.run(main())
+```
+
+### Generator
+
+*rappel*
+```python
+def generator():
+    for i in range(1_000_000_000):
+        yield i
+
+def file_generator():
+    with open("large_csv.csv", 'r') as f:
+        for line in f.readline():
+            yield line
+
+for line in file_generator():
+    print(line)
+```
+
+```python
+import asyncio
+
+
+async def generator(n):
+    for i in range(n):
+        await asyncio.sleep(0.5)
+        yield n
+
+async def main():
+    async for n in generator(100):
+        print(f"{n}")
+
+asyncio.run(main())
+```
+
+
+
+
+
+
+
