@@ -635,6 +635,132 @@ async def main():
 asyncio.run(main())
 ```
 
+## 10) Threading in async
+
+```python
+import asyncio
+import time
+
+# Fonction NON-async
+def blocking_task(name, delay):
+    time.sleep(delay)
+    return name
+
+async def main():
+    results = await asyncio.gather(asyncio.to_thread(blocking_task, "name", 10))
+    
+asyncio.run(main())
+```
+
+## 11) Http en async avec httpx
+
+*! À ne pas faire !*
+```python
+import requests
+
+async def request_data():
+    # Attention que requests.get n'est pas une fonction async !!!
+    resp = requests.get("https://www.perdu.com")
+
+    return resp
+```
+
+La bonne manière
+```python
+import asyncio
+import httpx
+
+async def request_data():
+    async with httpx.AsyncClient() as client:
+        resp = await client.get("https://www.perdu.com")
+        
+        print(f"Status : {resp.status_code}")
+        
+        return resp
+
+asyncio.run(request_data())
+```
+
+*timeout A*
+```python
+import asyncio
+import httpx
+
+async def request_data():
+    async with httpx.AsyncClient() as client:
+        try:
+            resp = await client.get("https://www.perdu.com", timeout=3)
+            
+            print(f"Status : {resp.status_code}")
+            
+            return resp
+        except httpx.TimeoutException:
+            print("API timeout")
+            raise
+
+asyncio.run(request_data())
+```
+
+*timeout B (global timeout)*
+```python
+import asyncio
+import httpx
+
+async def request_data():
+    try:
+        async with asyncio.timeout(3.0):
+            async with httpx.AsyncClient() as client:
+                    resp = await client.get("https://www.perdu.com")
+                    resp = await client.get("https://www.perdu.com")
+                    resp = await client.get("https://www.perdu.com")
+                    resp = await client.get("https://www.perdu.com")
+                    
+                    print(f"Status : {resp.status_code}")
+                    
+                    return resp
+    except httpx.TimeoutException:
+        print("API timeout")
+        raise
+
+asyncio.run(request_data())
+```
+
+*Gestion des erreurs*
+
+```python
+import asyncio
+import httpx
+
+async def get_data(client: httpx.AsyncClient, url):
+    response = await client.get(url)
+    response.raise_for_status()
+    return response.json()
+    
+async def main():
+    urls = [
+        "https://httpbin.org/status/200",
+        "https://httpbin.org/status/404",
+        "https://httpbin.org/status/500",
+        "https://httpbin.org/status/200",
+    ]
+
+    async with httpx.AsyncClient() as client:
+        tasks = [get_data(client, u) for u in urls]
+
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        for index, res in enumerate(results):
+            if isinstance(res, Exception):
+                print(f"Error on url {index} : {res}")
+            else:
+                print(f"Success {index} : {res}")
+
+asyncio.run(main())
+```
+
+
+
+
 
 
 
