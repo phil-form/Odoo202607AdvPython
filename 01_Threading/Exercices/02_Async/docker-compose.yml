@@ -1,0 +1,5 @@
+services:
+  api:
+    image: kennethreitz/httpbin
+    ports:
+      - "8899:80"
