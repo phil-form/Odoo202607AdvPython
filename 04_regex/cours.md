@@ -80,7 +80,7 @@ de a à z et 0 à 9, les bloques peuvent être séparé par des points, et j'obl
 | \1 | référence au groupe |
 
 ```shell
-sed -E -i 's/^([a-z]+)\.([a-z]+)(@(?:\.dev)?(?:test\.com|test\.be))$/\2.\1\3/' emails.txt   
+sed -E -i 's/^([a-z]+)\.([a-z]+)(@(dev\.)?(test\.com|test\.be))$/\2.\1\3/' emails.txt
 ```
 
 ## 7. Assertions conditionnelles (Lookaround)
